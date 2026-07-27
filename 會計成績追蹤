@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <!-- iOS Safari 專屬觸控與畫面寬度優化 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  
+  <!-- Apple iOS PWA 全螢幕模式支援 -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="會研成績" />
+  <meta name="format-detection" content="telephone=no" />
+
+  <title>會研所成績追蹤器</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- FontAwesome 圖示 CDN -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            gold: {
+              50: '#fffbeb',
+              100: '#fef3c7',
+              200: '#fde68a',
+              300: '#fcd34d',
+              400: '#fbbf24',
+              500: '#f59e0b',
+              600: '#d97706',
+              700: '#b45309',
+              800: '#92400e',
+              900: '#78350f',
+              accent: '#d4af37',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;600;700&family=Cinzel:wght@500;700;800;900&display=swap');
+
+    :root {
+      color-scheme: light;
+    }
+
+    body {
+      font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #fafaf9;
+      background-image: 
+        radial-gradient(at 0% 0%, rgba(245, 158, 11, 0.04) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(212, 175, 55, 0.05) 0px, transparent 50%);
+      background-attachment: fixed;
+      padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .font-cinzel {
+      font-family: 'Cinzel', serif;
+    }
+
+    /* 防止 iOS Safari 點擊輸入框時觸發頁面放大機制 (字體 $\ge$ 16px) */
+    input, select, textarea, button {
+      font-size: 16px !important;
+      touch-action: manipulation;
+    }
+
+    .btn-gold {
+      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+      color: #09090b;
+      transition: all 0.25s ease;
+    }
+    .btn-gold:active {
+      transform: scale(0.97);
+      filter: brightness(0.95);
+    }
+
+    .white-gold-card {
+      background: #ffffff;
+      border: 1px solid rgba(245, 158, 11, 0.25);
+      box-shadow: 0 4px 20px -5px rgba(217, 119, 6, 0.06), 0 2px 6px -1px rgba(0, 0, 0, 0.03);
+    }
+
+    .no-scroll {
+      overflow: hidden;
+      height: 100vh;
+    }
+
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: #fafaf9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+  </style>
+</head>
+<body class="text-zinc-800 min-h-screen">
+
+  <!-- 無痕模式提示 -->
+  <div id="private-warning" class="hidden bg-amber-500 text-zinc-950 text-xs py-1.5 px-4 text-center font-bold">
+    ⚠️ 偵測到您正在使用 Safari 無痕模式，關閉分頁後新輸入的成績將無法永久保留。
+  </div>
+
+  <!-- 頂部列（含 iOS 安全距離適配） -->
+  <header class="bg-white/95 backdrop-blur-md border-b border-amber-200/80 sticky top-0 z-30 shadow-sm pt-[env(safe-area-inset-top)]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-zinc-950 p-[2px] shadow-md flex items-center justify-center shrink-0">
+          <div class="w-full h-full bg-zinc-900 rounded-[14px] flex items-center justify-center border border-amber-400/40">
+            <i class="fa-solid fa-crown text-amber-400 text-base sm:text-lg"></i>
+          </div>
+        </div>
+        <div>
+          <h1 class="font-extrabold text-base sm:text-xl tracking-wider text-zinc-900 font-cinzel leading-tight">會研所成績追蹤器</h1>
+          <p class="text-[10px] sm:text-xs text-amber-800/80 font-medium hidden sm:block">Graduate Accounting Exam Tracker</p>
+        </div>
+      </div>
+
+      <div class="flex items-center space-x-2">
+        <button type="button" id="btn-open-member-modal" class="px-3 py-2 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-semibold flex items-center space-x-1 transition shadow-sm">
+          <i class="fa-solid fa-users-gear text-amber-600"></i>
+          <span class="hidden sm:inline">戰友管理</span>
+        </button>
+
+        <button type="button" id="btn-open-add-modal" class="btn-gold font-bold px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-xl shadow-md flex items-center space-x-1 text-xs sm:text-sm">
+          <i class="fa-solid fa-plus text-xs"></i>
+          <span>錄入成績</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主要畫面區域 -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4 sm:mt-6 space-y-5">
+
+    <!-- 頁籤選擇（第 1 頁：我的成績 / 最後 1 頁：戰友 PK 對比） -->
+    <div class="white-gold-card p-3 sm:p-4 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-3">
+      <div class="flex items-center space-x-2 w-full md:w-auto overflow-x-auto pb-1 md:pb-0 scrollbar-none" id="member-chips-container">
+        <!-- 動態產生按鈕 -->
+      </div>
+      <div class="text-[11px] sm:text-xs text-zinc-500 flex items-center space-x-2 shrink-0 bg-amber-50/80 px-3 py-1.5 rounded-full border border-amber-200/60 w-full md:w-auto justify-center">
+        <span class="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+        <span id="current-view-status" class="font-medium text-amber-900">檢視中：第 1 頁 - 我的成績儀表板</span>
+      </div>
+    </div>
+
+    <!-- 個人成績檢視畫面 -->
+    <div id="single-user-dashboard" class="space-y-5">
+      <!-- 核心關鍵指標卡片 -->
+      <div class="grid grid-cols-2 md:grid-cols-5 gap-3 sm:gap-4">
+        <div class="white-gold-card p-3.5 sm:p-4 rounded-2xl relative overflow-hidden">
+          <p class="text-[11px] sm:text-xs font-semibold text-zinc-500 mb-1">中級會計學 (平均)</p>
+          <div class="flex items-baseline space-x-1.5">
+            <span id="stat-acc-avg" class="text-2xl sm:text-3xl font-extrabold text-zinc-900 font-cinzel">0</span>
+            <span class="text-[10px] sm:text-xs text-zinc-400">分</span>
+          </div>
+          <div class="mt-1 sm:mt-2 text-[10px] text-amber-700 font-medium">FAR Average</div>
+        </div>
+        <div class="white-gold-card p-3.5 sm:p-4 rounded-2xl relative overflow-hidden">
+          <p class="text-[11px] sm:text-xs font-semibold text-zinc-500 mb-1">成管會 (平均)</p>
+          <div class="flex items-baseline space-x-1.5">
+            <span id="stat-cma-avg" class="text-2xl sm:text-3xl font-extrabold text-zinc-900 font-cinzel">0</span>
+            <span class="text-[10px] sm:text-xs text-zinc-400">分</span>
+          </div>
+          <div class="mt-1 sm:mt-2 text-[10px] text-amber-700 font-medium">CMA Average</div>
+        </div>
+        <div class="white-gold-card p-3.5 sm:p-4 rounded-2xl relative overflow-hidden">
+          <p class="text-[11px] sm:text-xs font-semibold text-zinc-500 mb-1">審計學 (平均)</p>
+          <div class="flex items-baseline space-x-1.5">
+            <span id="stat-aud-avg" class="text-2xl sm:text-3xl font-extrabold text-zinc-900 font-cinzel">0</span>
+            <span class="text-[10px] sm:text-xs text-zinc-400">分</span>
+          </div>
+          <div class="mt-1 sm:mt-2 text-[10px] text-amber-700 font-medium">AUD Average</div>
+        </div>
+        <div class="white-gold-card p-3.5 sm:p-4 rounded-2xl relative overflow-hidden">
+          <p class="text-[11px] sm:text-xs font-semibold text-zinc-500 mb-1">班級最高名次</p>
+          <div class="flex items-baseline space-x-1.5">
+            <span class="text-[10px] sm:text-xs text-amber-600 font-bold">NO.</span>
+            <span id="stat-class-best" class="text-2xl sm:text-3xl font-extrabold text-amber-600 font-cinzel">-</span>
+          </div>
+          <div class="mt-1 sm:mt-2 text-[10px] text-zinc-400">Class Best</div>
+        </div>
+        <div class="white-gold-card p-3.5 sm:p-4 rounded-2xl relative overflow-hidden col-span-2 md:col-span-1">
+          <p class="text-[11px] sm:text-xs font-semibold text-zinc-500 mb-1">全國最高名次</p>
+          <div class="flex items-baseline space-x-1.5">
+            <span class="text-[10px] sm:text-xs text-amber-600 font-bold">NO.</span>
+            <span id="stat-national-best" class="text-2xl sm:text-3xl font-extrabold text-amber-600 font-cinzel">-</span>
+          </div>
+          <div class="mt-1 sm:mt-2 text-[10px] text-zinc-400">National Best</div>
+        </div>
+      </div>
+
+      <!-- 圖表分析區 -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="white-gold-card p-4 sm:p-6 rounded-3xl">
+          <h2 class="text-xs sm:text-sm font-bold text-zinc-900 mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-chart-line text-amber-600"></i> 三科考情趨勢線
+          </h2>
+          <div class="h-56 sm:h-64 relative"><canvas id="singleScoreChart"></canvas></div>
+        </div>
+        <div class="white-gold-card p-4 sm:p-6 rounded-3xl">
+          <h2 class="text-xs sm:text-sm font-bold text-zinc-900 mb-3 flex items-center gap-2">
+            <i class="fa-solid fa-trophy text-amber-600"></i> 名次推進圖 (Y軸翻轉: 第1名在頂端)
+          </h2>
+          <div class="h-56 sm:h-64 relative"><canvas id="singleRankChart"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 戰友 PK 對比畫面 -->
+    <div id="compare-dashboard" class="space-y-5 hidden">
+      <div class="white-gold-card p-4 sm:p-6 rounded-3xl">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-zinc-900 flex items-center gap-2 tracking-wide">
+              <i class="fa-solid fa-users-viewfinder text-amber-600"></i> 全體戰友跨人對比趨勢圖
+            </h2>
+            <p class="text-[11px] sm:text-xs text-zinc-500 mt-0.5">即時比對所有戰友的考情走勢與實力落差</p>
+          </div>
+          <div class="flex items-center space-x-2">
+            <label class="text-xs text-zinc-600 font-semibold shrink-0">對比指標：</label>
+            <select id="compare-metric-select" class="w-full sm:w-auto bg-amber-50/80 border border-amber-300 text-amber-900 font-semibold text-xs rounded-xl px-3 py-2 focus:outline-none">
+              <option value="totalScore">三科總得分 (分數高優)</option>
+              <option value="scoreAcc">中級會計學 (分數)</option>
+              <option value="scoreCma">成本管理會計 (分數)</option>
+              <option value="scoreAud">審計學 (分數)</option>
+              <option value="rankClass">班上排名 (數字小優)</option>
+              <option value="rankNational">全國排名 (數字小優)</option>
+            </select>
+          </div>
+        </div>
+        <div class="h-64 sm:h-80 relative">
+          <canvas id="compareChart"></canvas>
+        </div>
+      </div>
+
+      <div class="white-gold-card p-4 sm:p-6 rounded-3xl">
+        <h2 class="text-sm sm:text-base font-bold text-zinc-900 mb-4 flex items-center gap-2">
+          <i class="fa-solid fa-ranking-star text-amber-600"></i> 全體戰友平均表現排行榜
+        </h2>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3" id="leaderboard-cards">
+          <!-- 動態渲染排行榜 -->
+        </div>
+      </div>
+    </div>
+
+    <!-- 成績歷史明細列表 -->
+    <div class="white-gold-card rounded-3xl overflow-hidden">
+      <div class="p-4 sm:p-5 border-b border-amber-200/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h2 class="text-sm sm:text-base font-bold text-zinc-900 flex items-center gap-2 tracking-wide">
+            <i class="fa-solid fa-list-check text-amber-600"></i> 考績明細審查表
+          </h2>
+          <p class="text-[11px] sm:text-xs text-zinc-500 mt-0.5" id="table-subtitle">顯示目前頁面的考績紀錄</p>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button type="button" id="btn-force-clear" class="text-xs text-rose-600 hover:text-rose-800 px-3 py-1.5 rounded-lg border border-rose-200 hover:border-rose-400 bg-rose-50 transition shadow-sm font-semibold">
+            <i class="fa-solid fa-trash-arrow-up mr-1"></i>重置資料
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto -mx-1 sm:mx-0">
+        <table class="w-full text-left border-collapse text-xs sm:text-sm min-w-[600px]">
+          <thead>
+            <tr class="bg-zinc-950 text-amber-400 font-semibold text-[11px] sm:text-xs border-b border-zinc-800">
+              <th class="p-3.5 pl-5">戰友對象</th>
+              <th class="p-3.5">測驗日期 / 名稱</th>
+              <th class="p-3.5 text-center">中會</th>
+              <th class="p-3.5 text-center">成管會</th>
+              <th class="p-3.5 text-center">審計學</th>
+              <th class="p-3.5 text-center">總得分</th>
+              <th class="p-3.5 text-center">班排</th>
+              <th class="p-3.5 text-center">國排</th>
+              <th class="p-3.5 text-right pr-5">操作</th>
+            </tr>
+          </thead>
+          <tbody id="record-table-body" class="divide-y divide-zinc-100">
+            <!-- 動態資料列 -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- 彈窗 A：成績新增 / 編輯 -->
+  <div id="modal" class="fixed inset-0 bg-zinc-900/50 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center hidden p-0 sm:p-4">
+    <div class="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-lg overflow-hidden border border-amber-300 shadow-2xl max-h-[90vh] flex flex-col">
+      <div class="bg-zinc-950 px-5 py-4 flex justify-between items-center text-white shrink-0">
+        <h3 id="modal-title" class="font-bold text-sm sm:text-base tracking-wide text-amber-400">錄入考績紀錄</h3>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white text-2xl p-1">&times;</button>
+      </div>
+
+      <form id="score-form" class="p-5 space-y-4 overflow-y-auto">
+        <input type="hidden" id="edit-id" value="" />
+
+        <div>
+          <label class="block text-xs font-semibold text-zinc-600 mb-1">所屬戰友成員 *</label>
+          <select id="input-member" required class="w-full px-3.5 py-2.5 bg-amber-50/50 border border-amber-200 rounded-xl text-zinc-900 font-semibold focus:outline-none">
+            <!-- 動態填入成員選項 -->
+          </select>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-zinc-600 mb-1">測驗日期 *</label>
+            <input type="date" id="input-date" required class="w-full px-3.5 py-2.5 border border-zinc-200 rounded-xl text-zinc-800 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-zinc-600 mb-1">測驗名稱 / 範圍 *</label>
+            <input type="text" id="input-name" placeholder="例如：模考一" required class="w-full px-3.5 py-2.5 border border-zinc-200 rounded-xl text-zinc-800 focus:outline-none" />
+          </div>
+        </div>
+
+        <div class="border-t border-zinc-100 pt-3">
+          <div class="text-xs font-bold text-amber-800 mb-2">【各科得分】 (0 - 100 分)</div>
+          <div class="grid grid-cols-3 gap-2 sm:gap-3">
+            <div>
+              <label class="block text-[10px] text-zinc-500 mb-1">中會分數</label>
+              <input type="number" id="input-acc" min="0" max="100" placeholder="0-100" class="w-full px-2.5 py-2 border border-zinc-200 rounded-xl text-zinc-800 text-center focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-zinc-500 mb-1">成管會分數</label>
+              <input type="number" id="input-cma" min="0" max="100" placeholder="0-100" class="w-full px-2.5 py-2 border border-zinc-200 rounded-xl text-zinc-800 text-center focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-zinc-500 mb-1">審計學分數</label>
+              <input type="number" id="input-aud" min="0" max="100" placeholder="0-100" class="w-full px-2.5 py-2 border border-zinc-200 rounded-xl text-zinc-800 text-center focus:outline-none" />
+            </div>
+          </div>
+        </div>
+
+        <div class="border-t border-zinc-100 pt-3">
+          <div class="text-xs font-bold text-amber-800 mb-2">【戰略排名】 (正整數)</div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[10px] text-zinc-500 mb-1">班上排名</label>
+              <input type="number" id="input-rank-class" min="1" placeholder="名次 (如 5)" class="w-full px-3 py-2 border border-zinc-200 rounded-xl text-zinc-800 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-zinc-500 mb-1">全國排名</label>
+              <input type="number" id="input-rank-national" min="1" placeholder="名次 (如 30)" class="w-full px-3 py-2 border border-zinc-200 rounded-xl text-zinc-800 focus:outline-none" />
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-end space-x-3 pt-4 border-t border-zinc-100 pb-[env(safe-area-inset-bottom)]">
+          <button type="button" onclick="closeModal()" class="px-5 py-2.5 border border-zinc-200 text-zinc-600 rounded-xl text-xs hover:bg-zinc-50">取消</button>
+          <button type="submit" class="btn-gold font-bold px-6 py-2.5 rounded-xl text-xs shadow-md">儲存紀錄</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 彈窗 B：戰友管理 -->
+  <div id="modal-members" class="fixed inset-0 bg-zinc-900/50 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center hidden p-0 sm:p-4">
+    <div class="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-md overflow-hidden border border-amber-300 shadow-2xl">
+      <div class="bg-zinc-950 px-5 py-4 flex justify-between items-center text-white">
+        <h3 class="font-bold text-sm sm:text-base text-amber-400">戰友成員管理</h3>
+        <button type="button" onclick="closeMemberModal()" class="text-zinc-400 hover:text-white text-2xl p-1">&times;</button>
+      </div>
+
+      <div class="p-5 space-y-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        <div class="flex space-x-2">
+          <input type="text" id="new-member-name" placeholder="輸入戰友暱稱 (例如：戰友小明)" class="flex-1 px-3.5 py-2 border border-zinc-200 rounded-xl text-zinc-800 focus:outline-none" />
+          <button type="button" id="btn-add-member" class="btn-gold font-bold px-4 py-2 rounded-xl text-xs shrink-0">新增戰友</button>
+        </div>
+
+        <div class="border border-zinc-200 rounded-2xl divide-y divide-zinc-100 max-h-56 overflow-y-auto" id="member-list-items">
+          <!-- 動態產生 -->
+        </div>
+
+        <p class="text-[10px] text-zinc-500">提示：新增後即可在頁籤與最後一頁 PK 對比圖表看到該戰友。</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 色彩盤設定
+    const COLOR_PALETTE = [
+      { color: '#d97706', name: '香檳金' },
+      { color: '#2563eb', name: '皇家藍' },
+      { color: '#059669', name: '翡翠綠' },
+      { color: '#dc2626', name: '緋紅' },
+      { color: '#7c3aed', name: '紫色' },
+      { color: '#0891b2', name: '青藍' }
+    ];
+
+    // 預設戰友資料 (可自由新增修改)
+    const defaultMembers = [
+      { id: 'm1', name: '我 (主帳號)', color: '#d97706' },
+      { id: 'm2', name: '戰友-小明', color: '#2563eb' },
+      { id: 'm3', name: '戰友-阿華', color: '#059669' }
+    ];
+
+    // 預設成績範例資料
+    const defaultRecords = [
+      { id: '1', memberId: 'm1', date: '2026-03-01', name: '模擬考 1', scoreAcc: 75, scoreCma: 82, scoreAud: 70, rankClass: 12, rankNational: 95 },
+      { id: '2', memberId: 'm1', date: '2026-03-15', name: '模擬考 2', scoreAcc: 82, scoreCma: 86, scoreAud: 78, rankClass: 8, rankNational: 60 },
+      { id: '3', memberId: 'm1', date: '2026-04-01', name: '模擬考 3', scoreAcc: 90, scoreCma: 94, scoreAud: 88, rankClass: 2, rankNational: 18 },
+      { id: '4', memberId: 'm2', date: '2026-03-01', name: '模擬考 1', scoreAcc: 80, scoreCma: 78, scoreAud: 72, rankClass: 10, rankNational: 80 },
+      { id: '5', memberId: 'm2', date: '2026-03-15', name: '模擬考 2', scoreAcc: 85, scoreCma: 80, scoreAud: 75, rankClass: 7, rankNational: 55 },
+      { id: '6', memberId: 'm2', date: '2026-04-01', name: '模擬考 3', scoreAcc: 88, scoreCma: 85, scoreAud: 82, rankClass: 5, rankNational: 30 },
+      { id: '7', memberId: 'm3', date: '2026-03-01', name: '模擬考 1', scoreAcc: 68, scoreCma: 90, scoreAud: 65, rankClass: 18, rankNational: 120 },
+      { id: '8', memberId: 'm3', date: '2026-03-15', name: '模擬考 2', scoreAcc: 74, scoreCma: 92, scoreAud: 72, rankClass: 12, rankNational: 90 },
+      { id: '9', memberId: 'm3', date: '2026-04-01', name: '模擬考 3', scoreAcc: 82, scoreCma: 95, scoreAud: 80, rankClass: 6, rankNational: 42 }
+    ];
+
+    let members = [];
+    let records = [];
+    let currentSelectedMemberId = 'm1';
+
+    let singleScoreChartInstance = null;
+    let singleRankChartInstance = null;
+    let compareChartInstance = null;
+
+    // Safari 本地儲存讀取
+    function safeGetStorage(key) {
+      try {
+        return localStorage.getItem(key);
+      } catch (e) {
+        document.getElementById('private-warning')?.classList.remove('hidden');
+        return null;
+      }
+    }
+
+    // Safari 本地儲存寫入
+    function safeSetStorage(key, value) {
+      try {
+        localStorage.setItem(key, value);
+      } catch (e) {
+        document.getElementById('private-warning')?.classList.remove('hidden');
+      }
+    }
+
+    function forceClearAllCache() {
+      if (confirm('確定要將資料還原為初始範例設定嗎？')) {
+        try {
+          localStorage.clear();
+        } catch (e) {}
+        members = JSON.parse(JSON.stringify(defaultMembers));
+        records = JSON.parse(JSON.stringify(defaultRecords));
+        currentSelectedMemberId = 'm1';
+        saveData();
+        renderApp();
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      loadData();
+      initCharts();
+      renderApp();
+      bindEvents();
+    });
+
+    function bindEvents() {
+      document.getElementById('btn-open-add-modal').addEventListener('click', () => openModal());
+      document.getElementById('btn-open-member-modal').addEventListener('click', () => openMemberModal());
+      document.getElementById('btn-force-clear').addEventListener('click', () => forceClearAllCache());
+      document.getElementById('btn-add-member').addEventListener('click', () => addNewMember());
+      document.getElementById('compare-metric-select').addEventListener('change', () => updateCompareChart());
+      
+      const form = document.getElementById('score-form');
+      form.addEventListener('submit', (e) => handleFormSubmit(e));
+    }
+
+    function loadData() {
+      const savedMembers = safeGetStorage('accounting_tracker_members');
+      const savedRecords = safeGetStorage('accounting_tracker_records');
+
+      members = savedMembers ? JSON.parse(savedMembers) : JSON.parse(JSON.stringify(defaultMembers));
+      records = savedRecords ? JSON.parse(savedRecords) : JSON.parse(JSON.stringify(defaultRecords));
+
+      if (!members.find(m => m.id === currentSelectedMemberId)) {
+        currentSelectedMemberId = members[0]?.id || 'm1';
+      }
+
+      sortRecords();
+    }
+
+    function saveData() {
+      safeSetStorage('accounting_tracker_members', JSON.stringify(members));
+      safeSetStorage('accounting_tracker_records', JSON.stringify(records));
+    }
+
+    function sortRecords() {
+      records.sort((a, b) => new Date(a.date) - new Date(b.date));
+    }
+
+    function renderApp() {
+      renderMemberChips();
+      renderTable();
+
+      if (currentSelectedMemberId === 'ALL') {
+        document.getElementById('single-user-dashboard').classList.add('hidden');
+        document.getElementById('compare-dashboard').classList.remove('hidden');
+        document.getElementById('current-view-status').innerText = '檢視中：最後一頁 - 全體戰友 PK 對比';
+        document.getElementById('table-subtitle').innerText = '顯示全體戰友的歷史考績紀錄';
+        renderLeaderboard();
+        updateCompareChart();
+      } else {
+        document.getElementById('compare-dashboard').classList.add('hidden');
+        document.getElementById('single-user-dashboard').classList.remove('hidden');
+        
+        const isMyAccount = (currentSelectedMemberId === 'm1');
+        const m = members.find(x => x.id === currentSelectedMemberId);
+        
+        const pageLabel = isMyAccount ? '第 1 頁 - 我的成績儀表板' : `戰友頁面 - ${m ? m.name : ''} 的儀表板`;
+        document.getElementById('current-view-status').innerText = `檢視中：${pageLabel}`;
+        document.getElementById('table-subtitle').innerText = `僅顯示 ${m ? m.name : ''} 的歷史考績`;
+        
+        renderSingleStats();
+        updateSingleCharts();
+      }
+    }
+
+    function renderMemberChips() {
+      const container = document.getElementById('member-chips-container');
+      container.innerHTML = '';
+
+      members.forEach((m, index) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.onclick = () => { currentSelectedMemberId = m.id; renderApp(); };
+        const isActive = currentSelectedMemberId === m.id;
+        
+        btn.className = `px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5 shrink-0 ${
+          isActive
+            ? 'bg-amber-100/90 border border-amber-400 text-amber-900 shadow-sm font-bold'
+            : 'bg-white border border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+        }`;
+        
+        const iconHtml = index === 0 ? '<i class="fa-solid fa-user text-amber-600 text-[11px]"></i>' : '';
+        btn.innerHTML = `
+          ${iconHtml}
+          <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${m.color}"></span>
+          <span>${index === 0 ? '第一頁：' : ''}${escapeHtml(m.name)}</span>
+        `;
+        container.appendChild(btn);
+      });
+
+      const allBtn = document.createElement('button');
+      allBtn.type = 'button';
+      allBtn.onclick = () => { currentSelectedMemberId = 'ALL'; renderApp(); };
+      const isAllActive = (currentSelectedMemberId === 'ALL');
+      allBtn.className = `px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 shrink-0 ${
+        isAllActive
+          ? 'btn-gold shadow-sm'
+          : 'bg-zinc-900 border border-zinc-800 text-amber-400 hover:bg-zinc-800'
+      }`;
+      allBtn.innerHTML = `<i class="fa-solid fa-trophy text-[11px]"></i><span>最後一頁：全戰友大比拼 (PK)</span>`;
+      container.appendChild(allBtn);
+    }
+
+    function renderLeaderboard() {
+      const container = document.getElementById('leaderboard-cards');
+      container.innerHTML = '';
+
+      members.forEach(m => {
+        const mRecords = records.filter(r => r.memberId === m.id);
+        let totalAvg = 0;
+        let nationalBest = Infinity;
+
+        if (mRecords.length > 0) {
+          let sum = 0;
+          mRecords.forEach(r => {
+            const acc = Number(r.scoreAcc || 0);
+            const cma = Number(r.scoreCma || 0);
+            const aud = Number(r.scoreAud || 0);
+            sum += (acc + cma + aud);
+            if (r.rankNational) nationalBest = Math.min(nationalBest, Number(r.rankNational));
+          });
+          totalAvg = (sum / mRecords.length).toFixed(1);
+        }
+
+        const card = document.createElement('div');
+        card.className = 'white-gold-card p-3.5 sm:p-4 rounded-2xl relative overflow-hidden';
+        card.innerHTML = `
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center space-x-2">
+              <span class="w-3 h-3 rounded-full" style="background-color: ${m.color}"></span>
+              <span class="font-bold text-xs sm:text-sm text-zinc-900">${escapeHtml(m.name)}</span>
+            </div>
+            <span class="text-[10px] text-zinc-400 font-medium">${mRecords.length} 筆筆試</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-zinc-100 text-xs">
+            <div>
+              <p class="text-zinc-500 text-[10px]">三科平均總得分</p>
+              <p class="font-cinzel font-extrabold text-amber-700 text-sm sm:text-base">${totalAvg} <span class="text-[10px] text-zinc-400">分</span></p>
+            </div>
+            <div>
+              <p class="text-zinc-500 text-[10px]">最佳全國排名</p>
+              <p class="font-cinzel font-extrabold text-zinc-900 text-sm sm:text-base">${nationalBest !== Infinity ? 'NO. ' + nationalBest : '-'}</p>
+            </div>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    function renderSingleStats() {
+      const mRecords = records.filter(r => r.memberId === currentSelectedMemberId);
+      if (mRecords.length === 0) {
+        document.getElementById('stat-acc-avg').innerText = '0';
+        document.getElementById('stat-cma-avg').innerText = '0';
+        document.getElementById('stat-aud-avg').innerText = '0';
+        document.getElementById('stat-class-best').innerText = '-';
+        document.getElementById('stat-national-best').innerText = '-';
+        return;
+      }
+
+      let accSum = 0, cmaSum = 0, audSum = 0;
+      let cBest = Infinity, nBest = Infinity;
+
+      mRecords.forEach(r => {
+        accSum += Number(r.scoreAcc || 0);
+        cmaSum += Number(r.scoreCma || 0);
+        audSum += Number(r.scoreAud || 0);
+        if (r.rankClass) cBest = Math.min(cBest, Number(r.rankClass));
+        if (r.rankNational) nBest = Math.min(nBest, Number(r.rankNational));
+      });
+
+      document.getElementById('stat-acc-avg').innerText = (accSum / mRecords.length).toFixed(1);
+      document.getElementById('stat-cma-avg').innerText = (cmaSum / mRecords.length).toFixed(1);
+      document.getElementById('stat-aud-avg').innerText = (audSum / mRecords.length).toFixed(1);
+      document.getElementById('stat-class-best').innerText = cBest !== Infinity ? cBest : '-';
+      document.getElementById('stat-national-best').innerText = nBest !== Infinity ? nBest : '-';
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('record-table-body');
+      tbody.innerHTML = '';
+
+      let filtered = (currentSelectedMemberId === 'ALL')
+        ? [...records]
+        : records.filter(r => r.memberId === currentSelectedMemberId);
+
+      filtered.reverse();
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="9" class="text-center py-8 text-zinc-400 text-xs">
+              尚無紀錄，點擊右上角「錄入成績」開啟第一筆考績。
+            </td>
+          </tr>`;
+        return;
+      }
+
+      filtered.forEach(r => {
+        const member = members.find(m => m.id === r.memberId) || { name: '未知', color: '#71717a' };
+        const total = (Number(r.scoreAcc || 0) + Number(r.scoreCma || 0) + Number(r.scoreAud || 0));
+
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-amber-50/40 transition duration-150';
+
+        tr.innerHTML = `
+          <td class="p-3 pl-5">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-50 border border-zinc-200 text-zinc-800">
+              <span class="w-2 h-2 rounded-full mr-1" style="background-color:${member.color}"></span>
+              ${escapeHtml(member.name)}
+            </span>
+          </td>
+          <td class="p-3">
+            <div class="font-semibold text-zinc-900">${escapeHtml(r.name)}</div>
+            <div class="text-[10px] text-zinc-400 font-mono mt-0.5"><i class="fa-regular fa-calendar mr-1"></i>${r.date}</div>
+          </td>
+          <td class="p-3 text-center font-cinzel font-bold text-amber-700">${r.scoreAcc ?? '-'}</td>
+          <td class="p-3 text-center font-cinzel font-bold text-yellow-700">${r.scoreCma ?? '-'}</td>
+          <td class="p-3 text-center font-cinzel font-bold text-amber-800">${r.scoreAud ?? '-'}</td>
+          <td class="p-3 text-center font-cinzel font-black text-zinc-900">${total}</td>
+          <td class="p-3 text-center">${r.rankClass ? `<span class="text-xs font-cinzel font-bold text-purple-700">NO. ${r.rankClass}</span>` : '-'}</td>
+          <td class="p-3 text-center">${r.rankNational ? `<span class="text-xs font-cinzel font-bold text-rose-700">NO. ${r.rankNational}</span>` : '-'}</td>
+          <td class="p-3 text-right pr-5 space-x-1">
+            <button type="button" onclick="editRecord('${r.id}')" class="text-zinc-400 hover:text-amber-600 p-1.5 rounded-lg hover:bg-zinc-100"><i class="fa-solid fa-pen-to-square"></i></button>
+            <button type="button" onclick="deleteRecord('${r.id}')" class="text-zinc-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-zinc-100"><i class="fa-solid fa-trash-can"></i></button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function initCharts() {
+      Chart.defaults.color = '#64748b';
+      Chart.defaults.font.family = "'Noto Sans TC', -apple-system, sans-serif";
+
+      const ctx1 = document.getElementById('singleScoreChart').getContext('2d');
+      singleScoreChartInstance = new Chart(ctx1, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [
+            { label: '中會', data: [], borderColor: '#d97706', backgroundColor: 'rgba(217, 119, 6, 0.08)', tension: 0.3, borderWidth: 2 },
+            { label: '成管', data: [], borderColor: '#ca8a04', backgroundColor: 'rgba(202, 138, 4, 0.08)', tension: 0.3, borderWidth: 2 },
+            { label: '審計', data: [], borderColor: '#b45309', backgroundColor: 'rgba(180, 83, 9, 0.08)', tension: 0.3, borderWidth: 2 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { min: 0, max: 100, grid: { color: '#f1f5f9' } },
+            x: { grid: { color: '#f1f5f9' } }
+          }
+        }
+      });
+
+      const ctx2 = document.getElementById('singleRankChart').getContext('2d');
+      singleRankChartInstance = new Chart(ctx2, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [
+            { label: '班排', data: [], borderColor: '#7c3aed', tension: 0.3, borderWidth: 2 },
+            { label: '國排', data: [], borderColor: '#dc2626', tension: 0.3, borderWidth: 2 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { reverse: true, grid: { color: '#f1f5f9' } },
+            x: { grid: { color: '#f1f5f9' } }
+          }
+        }
+      });
+
+      const ctx3 = document.getElementById('compareChart').getContext('2d');
+      compareChartInstance = new Chart(ctx3, {
+        type: 'line',
+        data: { labels: [], datasets: [] },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: true, position: 'top' },
+            tooltip: {
+              mode: 'index',
+              intersect: false,
+              backgroundColor: '#18181b',
+              titleColor: '#fde68a',
+              bodyColor: '#ffffff'
+            }
+          },
+          scales: {
+            y: { grid: { color: '#f1f5f9' } },
+            x: { grid: { color: '#f1f5f9' } }
+          }
+        }
+      });
+    }
+
+    function updateSingleCharts() {
+      const mRecords = records.filter(r => r.memberId === currentSelectedMemberId);
+      const labels = mRecords.map(r => `${r.date.substring(5)} (${r.name})`);
+
+      singleScoreChartInstance.data.labels = labels;
+      singleScoreChartInstance.data.datasets[0].data = mRecords.map(r => r.scoreAcc);
+      singleScoreChartInstance.data.datasets[1].data = mRecords.map(r => r.scoreCma);
+      singleScoreChartInstance.data.datasets[2].data = mRecords.map(r => r.scoreAud);
+      singleScoreChartInstance.update();
+
+      singleRankChartInstance.data.labels = labels;
+      singleRankChartInstance.data.datasets[0].data = mRecords.map(r => r.rankClass);
+      singleRankChartInstance.data.datasets[1].data = mRecords.map(r => r.rankNational);
+      singleRankChartInstance.update();
+    }
+
+    function updateCompareChart() {
+      const metric = document.getElementById('compare-metric-select').value;
+      const isRankMetric = metric.includes('rank');
+
+      const uniqueExams = [];
+      const examMap = new Map();
+
+      records.forEach(r => {
+        const key = `${r.date.substring(5)} ${r.name}`;
+        if (!examMap.has(key)) {
+          examMap.set(key, true);
+          uniqueExams.push({ key, date: r.date, name: r.name });
+        }
+      });
+
+      const labels = uniqueExams.map(e => e.key);
+
+      const datasets = members.map(m => {
+        const mData = uniqueExams.map(exam => {
+          const rec = records.find(r => r.memberId === m.id && `${r.date.substring(5)} ${r.name}` === exam.key);
+          if (!rec) return null;
+
+          if (metric === 'totalScore') {
+            return (Number(rec.scoreAcc || 0) + Number(rec.scoreCma || 0) + Number(rec.scoreAud || 0));
+          }
+          return rec[metric] !== undefined ? rec[metric] : null;
+        });
+
+        return {
+          label: m.name,
+          data: mData,
+          borderColor: m.color,
+          backgroundColor: m.color + '15',
+          tension: 0.3,
+          borderWidth: 2.5,
+          pointRadius: 4,
+          pointHoverRadius: 6
+        };
+      });
+
+      compareChartInstance.data.labels = labels;
+      compareChartInstance.data.datasets = datasets;
+      compareChartInstance.options.scales.y.reverse = isRankMetric;
+      compareChartInstance.update();
+    }
+
+    function openModal(editId = null) {
+      document.body.classList.add('no-scroll');
+      const modal = document.getElementById('modal');
+      const form = document.getElementById('score-form');
+      const title = document.getElementById('modal-title');
+      const memberSelect = document.getElementById('input-member');
+
+      form.reset();
+      memberSelect.innerHTML = '';
+
+      members.forEach(m => {
+        const opt = document.createElement('option');
+        opt.value = m.id;
+        opt.innerText = m.name;
+        memberSelect.appendChild(opt);
+      });
+
+      if (editId) {
+        const record = records.find(r => r.id === editId);
+        if (record) {
+          title.innerText = '修改考績紀錄';
+          document.getElementById('edit-id').value = record.id;
+          document.getElementById('input-member').value = record.memberId;
+          document.getElementById('input-date').value = record.date;
+          document.getElementById('input-name').value = record.name;
+          document.getElementById('input-acc').value = record.scoreAcc ?? '';
+          document.getElementById('input-cma').value = record.scoreCma ?? '';
+          document.getElementById('input-aud').value = record.scoreAud ?? '';
+          document.getElementById('input-rank-class').value = record.rankClass ?? '';
+          document.getElementById('input-rank-national').value = record.rankNational ?? '';
+        }
+      } else {
+        title.innerText = '錄入考績紀錄';
+        document.getElementById('edit-id').value = '';
+        if (currentSelectedMemberId !== 'ALL') {
+          document.getElementById('input-member').value = currentSelectedMemberId;
+        }
+        document.getElementById('input-date').value = new Date().toISOString().split('T')[0];
+      }
+
+      modal.classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.body.classList.remove('no-scroll');
+      document.getElementById('modal').classList.add('hidden');
+    }
+
+    function handleFormSubmit(e) {
+      e.preventDefault();
+
+      const editId = document.getElementById('edit-id').value;
+      const memberId = document.getElementById('input-member').value;
+      const date = document.getElementById('input-date').value;
+      const name = document.getElementById('input-name').value.trim();
+      const scoreAcc = document.getElementById('input-acc').value;
+      const scoreCma = document.getElementById('input-cma').value;
+      const scoreAud = document.getElementById('input-aud').value;
+      const rankClass = document.getElementById('input-rank-class').value;
+      const rankNational = document.getElementById('input-rank-national').value;
+
+      const recordData = {
+        id: editId || Date.now().toString(),
+        memberId,
+        date,
+        name,
+        scoreAcc: scoreAcc !== '' ? Number(scoreAcc) : null,
+        scoreCma: scoreCma !== '' ? Number(scoreCma) : null,
+        scoreAud: scoreAud !== '' ? Number(scoreAud) : null,
+        rankClass: rankClass !== '' ? Number(rankClass) : null,
+        rankNational: rankNational !== '' ? Number(rankNational) : null
+      };
+
+      if (editId) {
+        const index = records.findIndex(r => r.id === editId);
+        if (index !== -1) records[index] = recordData;
+      } else {
+        records.push(recordData);
+      }
+
+      sortRecords();
+      saveData();
+      renderApp();
+      closeModal();
+    }
+
+    function editRecord(id) { openModal(id); }
+
+    function deleteRecord(id) {
+      if (confirm('確定刪除這筆考績紀錄？')) {
+        records = records.filter(r => r.id !== id);
+        saveData();
+        renderApp();
+      }
+    }
+
+    function openMemberModal() {
+      document.body.classList.add('no-scroll');
+      renderMemberList();
+      document.getElementById('modal-members').classList.remove('hidden');
+    }
+
+    function closeMemberModal() {
+      document.body.classList.remove('no-scroll');
+      document.getElementById('modal-members').classList.add('hidden');
+    }
+
+    function renderMemberList() {
+      const container = document.getElementById('member-list-items');
+      container.innerHTML = '';
+
+      members.forEach(m => {
+        const div = document.createElement('div');
+        div.className = 'p-3 flex items-center justify-between hover:bg-zinc-50';
+        div.innerHTML = `
+          <div class="flex items-center space-x-2">
+            <span class="w-3 h-3 rounded-full" style="background-color: ${m.color}"></span>
+            <span class="text-xs sm:text-sm font-semibold text-zinc-800">${escapeHtml(m.name)}</span>
+          </div>
+          ${m.id !== 'm1' ? `
+            <button type="button" onclick="deleteMember('${m.id}')" class="text-xs text-zinc-400 hover:text-rose-600 p-1 font-medium">
+              <i class="fa-solid fa-trash-can mr-1"></i>刪除
+            </button>
+          ` : '<span class="text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded font-bold">主要戰友</span>'}
+        `;
+        container.appendChild(div);
+      });
+    }
+
+    function addNewMember() {
+      const input = document.getElementById('new-member-name');
+      const name = input.value.trim();
+      if (!name) return;
+
+      const randomColor = COLOR_PALETTE[members.length % COLOR_PALETTE.length].color;
+      const newMember = {
+        id: 'm_' + Date.now(),
+        name,
+        color: randomColor
+      };
+
+      members.push(newMember);
+      input.value = '';
+      saveData();
+      renderMemberList();
+      renderApp();
+    }
+
+    function deleteMember(id) {
+      if (id === 'm1') {
+        alert('主要戰友（我）不可刪除。');
+        return;
+      }
+      if (confirm('刪除戰友將會一併移除該戰友的所有成績紀錄，確定執行？')) {
+        members = members.filter(m => m.id !== id);
+        records = records.filter(r => r.memberId !== id);
+        if (currentSelectedMemberId === id) currentSelectedMemberId = 'm1';
+        saveData();
+        renderMemberList();
+        renderApp();
+      }
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+    }
+  </script>
+</body>
+</html>
+
