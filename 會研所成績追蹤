@@ -1,0 +1,1016 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  Award, Plus, Trash2, Edit3, Calendar, BarChart2,
+  Users, UserPlus, RefreshCw, BookOpen, X, Download, Upload
+} from 'lucide-react';
+
+// Platinum & Champagne Gold Member Defaults
+const defaultMembers = [
+  { id: 'm1', name: '我自己', target: '台大會研', isMe: true, color: '#d97706', bg: 'bg-amber-500' }, // Champagne Gold
+  { id: 'm2', name: '學霸戰友 A', target: '政大會研', isMe: false, color: '#0284c7', bg: 'bg-sky-500' }, // Platinum Blue
+  { id: 'm3', name: '戰友 B', target: '北大會研', isMe: false, color: '#71717a', bg: 'bg-zinc-500' }  // Cool Silver
+];
+
+// Subject Configurations
+const subjectConfigs = {
+  finAcc: { name: '中會 (財務會計)', short: '中會', color: '#d97706', bg: 'bg-amber-600', lightBg: 'bg-amber-50/80', text: 'text-amber-700' },
+  costAcc: { name: '成管 (成本管理)', short: '成管', color: '#0284c7', bg: 'bg-sky-600', lightBg: 'bg-sky-50/80', text: 'text-sky-700' },
+  audit: { name: '審計學', short: '審計', color: '#7c3aed', bg: 'bg-violet-600', lightBg: 'bg-violet-50/80', text: 'text-violet-700' },
+  all: { name: '綜合模考 (全科)', short: '全科', color: '#b45309', bg: 'bg-amber-700', lightBg: 'bg-amber-50', text: 'text-amber-800' }
+};
+
+export default function App() {
+  const fileInputRef = useRef(null);
+
+  // Members State
+  const [members, setMembers] = useState(() => {
+    const saved = localStorage.getItem('acct_members_list_v4');
+    return saved ? JSON.parse(saved) : defaultMembers;
+  });
+
+  // Exam and Weekly Rank records State
+  const [records, setRecords] = useState(() => {
+    const saved = localStorage.getItem('acct_grad_records_v4');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  // UI Navigation & Filters
+  const [activeTab, setActiveTab] = useState('charts'); // 'charts' | 'members' | 'table'
+  const [chartView, setChartView] = useState('scores'); // 'scores' | 'ranks'
+  const [selectedSubject, setSelectedSubject] = useState('all');
+  const [selectedRankType, setSelectedRankType] = useState('classRank'); // 'classRank' | 'nationalRank'
+  const [visibleMemberIds, setVisibleMemberIds] = useState(() => members.map(m => m.id));
+
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+
+  const [formData, setFormData] = useState({
+    memberId: 'm1',
+    recordType: 'subject', // 'subject' | 'weeklyRank'
+    subject: 'finAcc',
+    testNo: 1,
+    weekNo: 1,
+    title: '',
+    date: new Date().toISOString().split('T')[0],
+    score: '',
+    classRank: '',
+    nationalRank: '',
+    note: ''
+  });
+
+  // Member Creation Modal State
+  const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
+  const [newMemberName, setNewMemberName] = useState('');
+  const [newMemberTarget, setNewMemberTarget] = useState('');
+  const [newMemberColor, setNewMemberColor] = useState('#ca8a04');
+
+  useEffect(() => {
+    localStorage.setItem('acct_members_list_v4', JSON.stringify(members));
+  }, [members]);
+
+  useEffect(() => {
+    localStorage.setItem('acct_grad_records_v4', JSON.stringify(records));
+  }, [records]);
+
+  // Sync visible IDs when members change
+  useEffect(() => {
+    setVisibleMemberIds(prev => {
+      const existingIds = members.map(m => m.id);
+      const filtered = prev.filter(id => existingIds.includes(id));
+      return filtered.length > 0 ? filtered : existingIds;
+    });
+  }, [members]);
+
+  const handleExportData = () => {
+    const exportObject = {
+      version: 'v4',
+      exportDate: new Date().toISOString(),
+      members,
+      records
+    };
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(exportObject, null, 2));
+    const downloadAnchor = document.createElement('a');
+    downloadAnchor.setAttribute("href", dataStr);
+    downloadAnchor.setAttribute("download", `會研所追蹤器備份_${new Date().toISOString().split('T')[0]}.json`);
+    document.body.appendChild(downloadAnchor);
+    downloadAnchor.click();
+    downloadAnchor.remove();
+  };
+
+  const handleImportData = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const parsed = JSON.parse(event.target.result);
+        if (parsed && Array.isArray(parsed.members) && Array.isArray(parsed.records)) {
+          setMembers(parsed.members);
+          setRecords(parsed.records);
+          setVisibleMemberIds(parsed.members.map(m => m.id));
+        } else if (Array.isArray(parsed)) {
+          setRecords(parsed);
+        } else {
+          console.error("Unrecognized backup file format.");
+        }
+      } catch (err) {
+        console.error("Failed to parse JSON file.", err);
+      }
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    };
+    reader.readAsText(file);
+  };
+
+  const handleOpenAddModal = () => {
+    setEditingId(null);
+    const nextWeek = records.length > 0 ? Math.max(...records.map(r => r.weekNo || 1)) : 1;
+    const nextTest = records.length > 0 ? Math.max(...records.map(r => r.testNo || 1)) + 1 : 1;
+    
+    setFormData({
+      memberId: members[0]?.id || 'm1',
+      recordType: 'subject',
+      subject: 'finAcc',
+      testNo: nextTest,
+      weekNo: nextWeek,
+      title: '',
+      date: new Date().toISOString().split('T')[0],
+      score: '88',
+      classRank: '',
+      nationalRank: '',
+      note: ''
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleOpenEditModal = (rec) => {
+    setEditingId(rec.id);
+    setFormData({
+      memberId: rec.memberId || 'm1',
+      recordType: rec.recordType || (rec.score !== null ? 'subject' : 'weeklyRank'),
+      subject: rec.subject || 'finAcc',
+      testNo: rec.testNo || 1,
+      weekNo: rec.weekNo || 1,
+      title: rec.title || '',
+      date: rec.date || new Date().toISOString().split('T')[0],
+      score: rec.score !== null && rec.score !== undefined ? String(rec.score) : '',
+      classRank: rec.classRank !== null && rec.classRank !== undefined ? String(rec.classRank) : '',
+      nationalRank: rec.nationalRank !== null && rec.nationalRank !== undefined ? String(rec.nationalRank) : '',
+      note: rec.note || ''
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleSaveRecord = (e) => {
+    e.preventDefault();
+    const parseNum = (val) => (val !== '' && val !== null && val !== undefined && !isNaN(val)) ? Number(val) : null;
+
+    const newRecordObj = {
+      id: editingId || String(Date.now()),
+      memberId: formData.memberId,
+      recordType: formData.recordType,
+      subject: formData.recordType === 'subject' ? formData.subject : null,
+      testNo: Number(formData.testNo),
+      weekNo: Number(formData.weekNo),
+      title: formData.title || (formData.recordType === 'weeklyRank' ? `第 ${formData.weekNo} 週排名` : `${subjectConfigs[formData.subject]?.short} 測驗 #${formData.testNo}`),
+      date: formData.date,
+      score: formData.recordType === 'subject' ? parseNum(formData.score) : null,
+      classRank: parseNum(formData.classRank),
+      nationalRank: parseNum(formData.nationalRank),
+      note: formData.note
+    };
+
+    if (editingId) {
+      setRecords(records.map(r => r.id === editingId ? newRecordObj : r));
+    } else {
+      setRecords([...records, newRecordObj]);
+    }
+    setIsModalOpen(false);
+  };
+
+  const handleDeleteRecord = (id) => {
+    if (window.confirm('確定要刪除這筆紀錄嗎？')) {
+      setRecords(records.filter(r => r.id !== id));
+    }
+  };
+
+  const handleAddMember = (e) => {
+    e.preventDefault();
+    if (!newMemberName.trim()) return;
+    const newMember = {
+      id: `m_${Date.now()}`,
+      name: newMemberName.trim(),
+      target: newMemberTarget.trim() || '會研所',
+      isMe: false,
+      color: newMemberColor,
+      bg: 'bg-amber-600'
+    };
+    setMembers([...members, newMember]);
+    setVisibleMemberIds([...visibleMemberIds, newMember.id]);
+    setNewMemberName('');
+    setNewMemberTarget('');
+    setIsMemberModalOpen(false);
+  };
+
+  const handleDeleteMember = (memberId) => {
+    const targetMember = members.find(m => m.id === memberId);
+    if (targetMember?.isMe) {
+      return;
+    }
+    if (window.confirm(`確定要刪除戰友「${targetMember?.name}」及其所有歷史紀錄嗎？`)) {
+      setMembers(members.filter(m => m.id !== memberId));
+      setRecords(records.filter(r => r.memberId !== memberId));
+    }
+  };
+
+  const toggleMemberVisibility = (id) => {
+    if (visibleMemberIds.includes(id)) {
+      if (visibleMemberIds.length === 1) return;
+      setVisibleMemberIds(visibleMemberIds.filter(mId => mId !== id));
+    } else {
+      setVisibleMemberIds([...visibleMemberIds, id]);
+    }
+  };
+
+  const handleResetData = () => {
+    if (window.confirm('確定要清空所有成績與排名紀錄嗎？')) {
+      setRecords([]);
+    }
+  };
+
+  const RenderChart = () => {
+    const activeRecords = records.filter(r => visibleMemberIds.includes(r.memberId));
+
+    if (activeRecords.length === 0) {
+      return (
+        <div className="p-12 text-center text-slate-400 bg-gradient-to-b from-slate-50 to-amber-50/20 rounded-3xl border border-dashed border-slate-300">
+          <BookOpen className="w-12 h-12 mx-auto text-amber-500/60 mb-3 animate-bounce" />
+          <p className="font-bold text-sm text-slate-700">目前尚無已勾選成員的測驗或週排名紀錄</p>
+          <p className="text-xs text-slate-400 mt-1">請使用右上角「+ 新增成績/週排名」開始登錄紀錄</p>
+        </div>
+      );
+    }
+
+    const width = 800;
+    const height = 360;
+    const padding = { top: 40, right: 35, bottom: 60, left: 60 };
+    const chartWidth = width - padding.left - padding.right;
+    const chartHeight = height - padding.top - padding.bottom;
+
+    if (chartView === 'scores') {
+      const scoreRecords = activeRecords
+        .filter(r => r.recordType === 'subject' && r.score !== null)
+        .filter(r => selectedSubject === 'all' || r.subject === selectedSubject)
+        .sort((a, b) => new Date(a.date) - new Date(b.date));
+
+      if (scoreRecords.length === 0) {
+        return (
+          <div className="p-12 text-center text-slate-400 bg-slate-50/50 rounded-3xl border border-dashed border-slate-200">
+            <p className="text-xs font-bold text-slate-600">所選科目目前尚無小考分數紀錄</p>
+          </div>
+        );
+      }
+
+      const uniqueDates = Array.from(new Set(scoreRecords.map(r => r.date))).sort();
+      const getX = (dateStr) => {
+        const idx = uniqueDates.indexOf(dateStr);
+        return padding.left + (idx / Math.max(1, uniqueDates.length - 1)) * chartWidth;
+      };
+
+      const getY = (scoreVal) => {
+        const ratio = scoreVal / 100;
+        return padding.top + chartHeight * (1 - ratio);
+      };
+
+      return (
+        <div className="w-full overflow-x-auto">
+          <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto min-w-[650px] select-none">
+            {/* Grid Lines */}
+            {[0, 25, 50, 75, 100].map((val) => {
+              const y = getY(val);
+              return (
+                <g key={val}>
+                  <line x1={padding.left} y1={y} x2={width - padding.right} y2={y} stroke="#e2e8f0" strokeDasharray="4 4" strokeWidth="1" />
+                  <text x={padding.left - 12} y={y + 4} textAnchor="end" className="text-[10px] fill-slate-400 font-mono font-semibold">{val}分</text>
+                </g>
+              );
+            })}
+
+            {/* X Axis Dates */}
+            {uniqueDates.map((d) => {
+              const x = getX(d);
+              return (
+                <g key={d}>
+                  <line x1={x} y1={padding.top} x2={x} y2={height - padding.bottom} stroke="#f1f5f9" strokeWidth="1.5" />
+                  <text x={x} y={height - padding.bottom + 20} textAnchor="middle" className="text-[10px] fill-slate-600 font-bold font-mono">
+                    {d.slice(5)}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Lines per Member */}
+            {members.filter(m => visibleMemberIds.includes(m.id)).map(member => {
+              const mRecs = scoreRecords.filter(r => r.memberId === member.id);
+              if (mRecs.length === 0) return null;
+
+              const pathD = mRecs.map((r, idx) => {
+                const x = getX(r.date);
+                const y = getY(r.score);
+                return `${idx === 0 ? 'M' : 'L'} ${x} ${y}`;
+              }).join(' ');
+
+              return (
+                <g key={member.id}>
+                  <path d={pathD} fill="none" stroke={member.color} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" className="drop-shadow" />
+                  {mRecs.map((r, idx) => (
+                    <g key={idx} className="group cursor-pointer">
+                      <circle cx={getX(r.date)} cy={getY(r.score)} r="6" fill="#ffffff" stroke={member.color} strokeWidth="3" className="transition-all hover:r-8" />
+                      <title>{`${member.name} - ${r.title}: ${r.score}分 (${r.date})`}</title>
+                    </g>
+                  ))}
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+      );
+    } else {
+      const rankKey = selectedRankType;
+      const rankRecords = activeRecords
+        .filter(r => r[rankKey] !== null && r[rankKey] !== undefined)
+        .sort((a, b) => a.weekNo - b.weekNo);
+
+      if (rankRecords.length === 0) {
+        return (
+          <div className="p-12 text-center text-slate-400 bg-slate-50/50 rounded-3xl border border-dashed border-slate-200">
+            <p className="text-xs font-bold text-slate-600">尚無包含【{selectedRankType === 'classRank' ? '班級排名' : '全國排名'}】的週次紀錄</p>
+          </div>
+        );
+      }
+
+      const weeks = Array.from(new Set(rankRecords.map(r => r.weekNo))).sort((a, b) => a - b);
+      const allRanks = rankRecords.map(r => r[rankKey]);
+      const maxRank = Math.max(50, Math.ceil((Math.max(...allRanks, 10) * 1.15) / 10) * 10);
+      const minRank = 1;
+
+      const getX = (weekNo) => {
+        const idx = weeks.indexOf(weekNo);
+        return padding.left + (idx / Math.max(1, weeks.length - 1)) * chartWidth;
+      };
+
+      // Inverted Y axis: Rank 1 on TOP
+      const getY = (rankVal) => {
+        const ratio = (rankVal - minRank) / (maxRank - minRank);
+        return padding.top + chartHeight * ratio;
+      };
+
+      return (
+        <div className="w-full overflow-x-auto">
+          <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto min-w-[650px] select-none">
+            {/* Grid Y Lines */}
+            {[1, Math.round(maxRank * 0.25), Math.round(maxRank * 0.5), Math.round(maxRank * 0.75), maxRank].map((val) => {
+              const y = getY(val);
+              return (
+                <g key={val}>
+                  <line x1={padding.left} y1={y} x2={width - padding.right} y2={y} stroke="#e2e8f0" strokeDasharray="4 4" />
+                  <text x={padding.left - 12} y={y + 4} textAnchor="end" className="text-[10px] fill-amber-700 font-mono font-bold">第{val}名</text>
+                </g>
+              );
+            })}
+
+            {/* X Axis Weeks */}
+            {weeks.map((w) => {
+              const x = getX(w);
+              return (
+                <g key={w}>
+                  <line x1={x} y1={padding.top} x2={x} y2={height - padding.bottom} stroke="#f1f5f9" />
+                  <text x={x} y={height - padding.bottom + 22} textAnchor="middle" className="text-[11px] fill-slate-700 font-extrabold font-mono">
+                    第 {w} 週
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Rank Lines per Member */}
+            {members.filter(m => visibleMemberIds.includes(m.id)).map(member => {
+              const mRecs = rankRecords.filter(r => r.memberId === member.id);
+              if (mRecs.length === 0) return null;
+
+              const pathD = mRecs.map((r, idx) => {
+                const x = getX(r.weekNo);
+                const y = getY(r[rankKey]);
+                return `${idx === 0 ? 'M' : 'L'} ${x} ${y}`;
+              }).join(' ');
+
+              return (
+                <g key={member.id}>
+                  <path d={pathD} fill="none" stroke={member.color} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" className="drop-shadow" />
+                  {mRecs.map((r, idx) => {
+                    const isRankOne = r[rankKey] === 1;
+                    return (
+                      <g key={idx} className="group cursor-pointer">
+                        <circle cx={getX(r.weekNo)} cy={getY(r[rankKey])} r={isRankOne ? "7" : "5.5"} fill={isRankOne ? "#f59e0b" : "#ffffff"} stroke={member.color} strokeWidth="3" />
+                        <title>{`${member.name} - 第 ${r.weekNo} 週: 第 ${r[rankKey]} 名`}</title>
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+      );
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-100 via-slate-50 to-zinc-100 text-slate-800 font-sans pb-28 selection:bg-amber-200">
+      
+      {/* Hidden file input for import */}
+      <input 
+        type="file" 
+        ref={fileInputRef} 
+        onChange={handleImportData} 
+        accept=".json" 
+        className="hidden" 
+      />
+
+      {/* Luxury Header */}
+      <header className="bg-slate-900/95 backdrop-blur-md text-white sticky top-0 z-30 border-b border-amber-500/30 shadow-xl">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+          <div className="flex items-center space-x-3">
+            <div className="p-2.5 bg-gradient-to-tr from-amber-600 via-yellow-500 to-amber-400 rounded-2xl shadow-lg shadow-amber-500/20 ring-1 ring-amber-300/40">
+              <Award className="w-5 h-5 text-slate-950" />
+            </div>
+            <div>
+              <h1 className="text-sm sm:text-base font-black tracking-tight flex items-center gap-2 text-slate-100">
+                會研所備考小考與週排名追蹤器
+              </h1>
+              <p className="text-[11px] text-slate-400 hidden sm:block">獨立紀錄單科小考分數與每週班排/國排勝負軌跡</p>
+            </div>
+          </div>
+
+          <div className="flex items-center space-x-2">
+            {/* Sync / Export & Import Buttons */}
+            <button
+              onClick={handleExportData}
+              className="p-2 text-slate-300 hover:text-amber-400 hover:bg-slate-800 rounded-xl transition flex items-center gap-1 text-xs font-bold"
+              title="匯出備份 JSON 檔 (可傳給手機或另一台電腦)"
+            >
+              <Download className="w-4 h-4" />
+              <span className="hidden md:inline">匯出備份</span>
+            </button>
+
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="p-2 text-slate-300 hover:text-amber-400 hover:bg-slate-800 rounded-xl transition flex items-center gap-1 text-xs font-bold"
+              title="匯入 JSON 備份檔 (同步來自其他裝置的資料)"
+            >
+              <Upload className="w-4 h-4" />
+              <span className="hidden md:inline">匯入備份</span>
+            </button>
+
+            {/* Single primary button for adding records */}
+            <button
+              onClick={handleOpenAddModal}
+              className="flex items-center space-x-1.5 px-4 py-2 bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 hover:from-amber-400 hover:to-yellow-500 text-slate-950 rounded-xl text-xs font-black shadow-lg shadow-amber-500/20 active:scale-95 transition-all ml-1"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              <span>新增成績/週排名</span>
+            </button>
+
+            <button
+              onClick={handleResetData}
+              className="p-2 text-slate-400 hover:text-amber-400 hover:bg-slate-800/80 rounded-xl transition"
+              title="清空紀錄"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content Area */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+
+        {}
+        <div className="bg-white/90 backdrop-blur-md rounded-3xl border border-slate-200/90 p-4 sm:p-5 shadow-sm space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            
+            {/* Navigation Tabs */}
+            <div className="flex items-center space-x-2 overflow-x-auto pb-1 md:pb-0">
+              <button
+                onClick={() => setActiveTab('charts')}
+                className={`px-4 py-2.5 rounded-2xl text-xs font-extrabold transition-all flex items-center gap-2 whitespace-nowrap ${
+                  activeTab === 'charts'
+                    ? 'bg-slate-900 text-amber-400 shadow-md shadow-slate-900/20 ring-1 ring-amber-500/40'
+                    : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70'
+                }`}
+              >
+                <BarChart2 className="w-4 h-4 text-amber-500" />
+                考績與週排名趨勢圖
+              </button>
+
+              <button
+                onClick={() => setActiveTab('members')}
+                className={`px-4 py-2.5 rounded-2xl text-xs font-extrabold transition-all flex items-center gap-2 whitespace-nowrap ${
+                  activeTab === 'members'
+                    ? 'bg-slate-900 text-amber-400 shadow-md shadow-slate-900/20 ring-1 ring-amber-500/40'
+                    : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70'
+                }`}
+              >
+                <Users className="w-4 h-4 text-amber-500" />
+                戰友成員管理 ({members.length})
+              </button>
+
+              <button
+                onClick={() => setActiveTab('table')}
+                className={`px-4 py-2.5 rounded-2xl text-xs font-extrabold transition-all flex items-center gap-2 whitespace-nowrap ${
+                  activeTab === 'table'
+                    ? 'bg-slate-900 text-amber-400 shadow-md shadow-slate-900/20 ring-1 ring-amber-500/40'
+                    : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70'
+                }`}
+              >
+                <Calendar className="w-4 h-4 text-amber-500" />
+                歷次紀錄明細 ({records.length})
+              </button>
+            </div>
+
+            {/* Quick Add Member Action */}
+            <button
+              onClick={() => setIsMemberModalOpen(true)}
+              className="self-start md:self-auto px-3.5 py-2 bg-amber-50 text-amber-900 hover:bg-amber-100/80 rounded-2xl text-xs font-extrabold flex items-center gap-1.5 border border-amber-300/60 transition shadow-sm whitespace-nowrap"
+            >
+              <UserPlus className="w-3.5 h-3.5 text-amber-600" />
+              新增戰友成員
+            </button>
+          </div>
+
+          {/* Member Quick Selection */}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <div className="flex items-center space-x-1.5 text-xs font-bold text-slate-500 mr-2">
+              <Users className="w-3.5 h-3.5 text-amber-600" />
+              <span>圖表顯示成員：</span>
+            </div>
+
+            {members.map((m) => {
+              const isVisible = visibleMemberIds.includes(m.id);
+              return (
+                <button
+                  key={m.id}
+                  onClick={() => toggleMemberVisibility(m.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-2 border transition-all ${
+                    isVisible 
+                      ? 'bg-slate-900 text-white border-slate-800 shadow-sm' 
+                      : 'bg-slate-100 text-slate-400 border-slate-200/80 opacity-60'
+                  }`}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full ring-2 ring-white/20" style={{ backgroundColor: m.color }}></span>
+                  <span>{m.name}</span>
+                  {m.isMe && <span className="text-[9px] bg-amber-500 text-slate-950 px-1.5 py-0.2 rounded font-black">我自己</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {}
+        {activeTab === 'charts' && (
+          <div className="space-y-6">
+            <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-sm">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-100">
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                    <span className="w-2.5 h-5 bg-amber-500 rounded-full"></span>
+                    {chartView === 'scores' ? '單科小考成績進步軌跡' : '週次排名升降趨勢 (以週為單位)'}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    {chartView === 'scores' 
+                      ? '比較不同戰友/成員之小考分數進退折線' 
+                      : '排名數字越小越靠上方，即時反映每週班排/國排勝負'}
+                  </p>
+                </div>
+
+                {/* View Switchers */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="bg-slate-100 p-1 rounded-2xl flex text-xs font-bold">
+                    <button
+                      onClick={() => setChartView('scores')}
+                      className={`px-3.5 py-1.5 rounded-xl font-bold transition-all ${chartView === 'scores' ? 'bg-white text-amber-700 shadow-sm' : 'text-slate-600'}`}
+                    >
+                      小考分數曲線
+                    </button>
+                    <button
+                      onClick={() => setChartView('ranks')}
+                      className={`px-3.5 py-1.5 rounded-xl font-bold transition-all ${chartView === 'ranks' ? 'bg-white text-amber-700 shadow-sm' : 'text-slate-600'}`}
+                    >
+                      週排名進步圖
+                    </button>
+                  </div>
+
+                  {chartView === 'scores' && (
+                    <select
+                      value={selectedSubject}
+                      onChange={(e) => setSelectedSubject(e.target.value)}
+                      className="px-3.5 py-1.5 bg-slate-100 border-none text-xs font-bold rounded-2xl text-slate-700 outline-none focus:ring-2 focus:ring-amber-500/50"
+                    >
+                      <option value="all">全部考科</option>
+                      <option value="finAcc">中會</option>
+                      <option value="costAcc">成管</option>
+                      <option value="audit">審計</option>
+                    </select>
+                  )}
+
+                  {chartView === 'ranks' && (
+                    <select
+                      value={selectedRankType}
+                      onChange={(e) => setSelectedRankType(e.target.value)}
+                      className="px-3.5 py-1.5 bg-slate-100 border-none text-xs font-bold rounded-2xl text-slate-700 outline-none focus:ring-2 focus:ring-amber-500/50"
+                    >
+                      <option value="classRank">班級週排名</option>
+                      <option value="nationalRank">全國模考週排名</option>
+                    </select>
+                  )}
+                </div>
+              </div>
+
+              <RenderChart />
+            </div>
+          </div>
+        )}
+
+        {}
+        {activeTab === 'members' && (
+          <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-sm space-y-6">
+            <div className="flex justify-between items-center pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                  <Users className="w-5 h-5 text-amber-600" />
+                  戰友與成員管理 (支援擴充多人)
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">管理你的讀書會戰友，隨時在圖表中共同比對分數與名次。</p>
+              </div>
+
+              <button
+                onClick={() => setIsMemberModalOpen(true)}
+                className="px-4 py-2 bg-gradient-to-r from-amber-500 to-yellow-600 text-white rounded-2xl text-xs font-extrabold shadow-md hover:scale-105 transition flex items-center gap-1.5"
+              >
+                <UserPlus className="w-4 h-4" />
+                新增成員
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {members.map((m) => (
+                <div key={m.id} className="p-5 rounded-3xl border border-slate-200/80 bg-gradient-to-b from-slate-50 to-white flex justify-between items-start shadow-sm hover:shadow-md transition">
+                  <div className="flex items-center space-x-3.5">
+                    <span className="w-4 h-4 rounded-full ring-4 ring-slate-100" style={{ backgroundColor: m.color }}></span>
+                    <div>
+                      <h4 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
+                        {m.name}
+                        {m.isMe && <span className="text-[10px] bg-amber-100 text-amber-800 font-black px-2 py-0.5 rounded-full border border-amber-200">我自己</span>}
+                      </h4>
+                      <p className="text-xs font-semibold text-slate-500 mt-0.5">目標：{m.target}</p>
+                    </div>
+                  </div>
+
+                  {!m.isMe && (
+                    <button
+                      onClick={() => handleDeleteMember(m.id)}
+                      className="text-slate-400 hover:text-rose-600 p-1.5 rounded-xl hover:bg-rose-50 transition"
+                      title="刪除成員"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {}
+        {activeTab === 'table' && (
+          <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 space-y-4">
+            <div className="flex justify-between items-center pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">歷次成績與週排名紀錄總表</h3>
+                <p className="text-xs text-slate-500">詳細紀錄每位成員的單科小考分數與每週班排/國排</p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left border-collapse min-w-[750px]">
+                <thead>
+                  <tr className="bg-slate-100/90 text-slate-700 font-bold border-b border-slate-200">
+                    <th className="p-3.5">成員名稱</th>
+                    <th className="p-3.5">紀錄類型 / 考科</th>
+                    <th className="p-3.5">週次</th>
+                    <th className="p-3.5">日期</th>
+                    <th className="p-3.5">小考分數</th>
+                    <th className="p-3.5 text-amber-800">班級週排名</th>
+                    <th className="p-3.5 text-violet-800">全國模考週排名</th>
+                    <th className="p-3.5">筆記 / 備忘</th>
+                    <th className="p-3.5 text-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {records.map((r) => {
+                    const member = members.find(m => m.id === r.memberId) || { name: '未知成員', color: '#94a3b8' };
+                    const cfg = r.subject ? subjectConfigs[r.subject] : null;
+
+                    return (
+                      <tr key={r.id} className="hover:bg-amber-50/20 transition-all font-medium">
+                        <td className="p-3.5 font-bold text-slate-900 flex items-center gap-2">
+                          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: member.color }}></span>
+                          {member.name}
+                        </td>
+                        <td className="p-3.5 font-bold">
+                          {r.recordType === 'weeklyRank' ? (
+                            <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded-md border border-amber-200">週排名紀錄</span>
+                          ) : (
+                            <span className={`px-2 py-0.5 rounded-md text-white ${cfg?.bg || 'bg-slate-700'}`}>
+                              {cfg?.short || '考試'}
+                            </span>
+                          )}
+                          <span className="ml-2 text-slate-700 font-semibold">{r.title}</span>
+                        </td>
+                        <td className="p-3.5 font-mono font-bold text-slate-800">
+                          第 {r.weekNo || '-'} 週
+                        </td>
+                        <td className="p-3.5 text-slate-500 font-mono">{r.date || '-'}</td>
+                        <td className="p-3.5 font-black text-slate-900">{r.score !== null ? `${r.score} 分` : '-'}</td>
+                        <td className="p-3.5 font-bold text-amber-700">{r.classRank ? `第 ${r.classRank} 名` : '-'}</td>
+                        <td className="p-3.5 font-bold text-violet-700">{r.nationalRank ? `第 ${r.nationalRank} 名` : '-'}</td>
+                        <td className="p-3.5 text-slate-500 max-w-[150px] truncate" title={r.note}>{r.note || '-'}</td>
+                        <td className="p-3.5 text-right space-x-1">
+                          <button
+                            onClick={() => handleOpenEditModal(r)}
+                            className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition"
+                            title="編輯"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteRecord(r.id)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                            title="刪除"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-amber-500/30 my-8">
+            <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between border-b border-amber-500/30">
+              <h3 className="font-extrabold text-sm flex items-center gap-2 text-amber-400">
+                <Award className="w-4 h-4 text-amber-400" />
+                {editingId ? '編輯紀錄' : '登錄小考分數 / 週排名'}
+              </h3>
+              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveRecord} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+              
+              {/* Select Member */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">紀錄成員</label>
+                <select
+                  value={formData.memberId}
+                  onChange={e => setFormData({ ...formData, memberId: e.target.value })}
+                  className="w-full px-3.5 py-2.5 text-xs border rounded-2xl bg-slate-50 font-bold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                >
+                  {members.map(m => (
+                    <option key={m.id} value={m.id}>{m.name} {m.isMe ? '(我自己)' : ''}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Select Record Type */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">登錄項目類型</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, recordType: 'subject' })}
+                    className={`py-2.5 text-xs font-extrabold rounded-2xl border transition ${formData.recordType === 'subject' ? 'bg-amber-50 border-amber-500 text-amber-800 ring-2 ring-amber-200' : 'border-slate-200 text-slate-600'}`}
+                  >
+                    📖 單科小考成績
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, recordType: 'weeklyRank' })}
+                    className={`py-2.5 text-xs font-extrabold rounded-2xl border transition ${formData.recordType === 'weeklyRank' ? 'bg-amber-50 border-amber-500 text-amber-800 ring-2 ring-amber-200' : 'border-slate-200 text-slate-600'}`}
+                  >
+                    🏆 週次排名 (班排/國排)
+                  </button>
+                </div>
+              </div>
+
+              {/* Subject Selection */}
+              {formData.recordType === 'subject' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">測驗考科</label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {['finAcc', 'costAcc', 'audit', 'all'].map(s => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, subject: s })}
+                        className={`py-2 text-xs font-bold rounded-xl border transition ${formData.subject === s ? 'bg-slate-900 text-amber-400 border-slate-900' : 'border-slate-200 text-slate-600'}`}
+                      >
+                        {subjectConfigs[s].short}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Week No & Date */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">週次 (第 X 週)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={formData.weekNo}
+                    onChange={e => setFormData({ ...formData, weekNo: e.target.value })}
+                    className="w-full px-3.5 py-2 text-xs border rounded-2xl bg-slate-50 font-bold outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">日期</label>
+                  <input
+                    type="date"
+                    required
+                    value={formData.date}
+                    onChange={e => setFormData({ ...formData, date: e.target.value })}
+                    className="w-full px-3.5 py-2 text-xs border rounded-2xl bg-slate-50 outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+              </div>
+
+              {/* Score Input */}
+              {formData.recordType === 'subject' && (
+                <div>
+                  <label className="block text-xs font-bold text-amber-800 mb-1">小考分數 (0 - 100 分)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    placeholder="例: 88"
+                    value={formData.score}
+                    onChange={e => setFormData({ ...formData, score: e.target.value })}
+                    className="w-full px-3.5 py-2 text-xs border border-amber-300 rounded-2xl bg-amber-50/40 focus:bg-white outline-none font-black text-amber-900 text-sm"
+                  />
+                </div>
+              )}
+
+              {/* Ranks Input */}
+              <div className="border-t border-slate-100 pt-3">
+                <label className="block text-xs font-bold text-slate-700 mb-2">週次排名指標 (名次)</label>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-1">班級排名</label>
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder="例: 3"
+                      value={formData.classRank}
+                      onChange={e => setFormData({ ...formData, classRank: e.target.value })}
+                      className="w-full px-3.5 py-2 text-xs border rounded-2xl bg-slate-50 outline-none font-bold text-amber-700 focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-500 mb-1">全國模考排名</label>
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder="例: 15"
+                      value={formData.nationalRank}
+                      onChange={e => setFormData({ ...formData, nationalRank: e.target.value })}
+                      className="w-full px-3.5 py-2 text-xs border rounded-2xl bg-slate-50 outline-none font-bold text-violet-700 focus:ring-2 focus:ring-violet-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Notes */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">檢討筆記 / 觀念紀錄</label>
+                <textarea
+                  rows="2"
+                  placeholder="錯題觀念或應考心得..."
+                  value={formData.note}
+                  onChange={e => setFormData({ ...formData, note: e.target.value })}
+                  className="w-full px-3.5 py-2 text-xs border rounded-2xl bg-slate-50 resize-none outline-none focus:ring-2 focus:ring-amber-500"
+                ></textarea>
+              </div>
+
+              <div className="pt-2 flex justify-end space-x-2">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 border text-slate-600 rounded-2xl text-xs font-bold hover:bg-slate-50"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-gradient-to-r from-amber-500 to-yellow-600 text-white rounded-2xl text-xs font-black shadow-lg shadow-amber-500/20"
+                >
+                  儲存紀錄
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {}
+      {isMemberModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full shadow-2xl p-6 border border-amber-500/30 space-y-4">
+            <div className="flex justify-between items-center pb-2 border-b border-slate-100">
+              <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-amber-600" />
+                新增對比成員 / 戰友
+              </h3>
+              <button onClick={() => setIsMemberModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddMember} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">成員暱稱 / 姓名</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="例: 小明"
+                  value={newMemberName}
+                  onChange={e => setNewMemberName(e.target.value)}
+                  className="w-full px-3.5 py-2 text-xs border rounded-2xl bg-slate-50 outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">目標校系</label>
+                <input
+                  type="text"
+                  placeholder="例: 政大會研"
+                  value={newMemberTarget}
+                  onChange={e => setNewMemberTarget(e.target.value)}
+                  className="w-full px-3.5 py-2 text-xs border rounded-2xl bg-slate-50 outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">圖表代表顏色</label>
+                <input
+                  type="color"
+                  value={newMemberColor}
+                  onChange={e => setNewMemberColor(e.target.value)}
+                  className="w-full h-9 cursor-pointer rounded-2xl border border-slate-200 p-1"
+                />
+              </div>
+
+              <div className="pt-2 flex justify-end space-x-2">
+                <button
+                  type="button"
+                  onClick={() => setIsMemberModalOpen(false)}
+                  className="px-4 py-2 border text-slate-600 rounded-2xl text-xs font-bold hover:bg-slate-50"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-gradient-to-r from-amber-500 to-yellow-600 text-white rounded-2xl text-xs font-black shadow-lg"
+                >
+                  確認新增
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
